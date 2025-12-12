@@ -23,7 +23,7 @@ subroutine read_hydro_params(nml_ok)
   namelist/init_params/condinit_kind,filetype,initfile,multiple,nregion,region_type &
        & ,x_center,y_center,z_center,aexp_ini &
        & ,length_x,length_y,length_z,exp_region &
-       & ,d_region,u_region,v_region,w_region,p_region &
+       & ,d_region,u_region,v_region,w_region,p_region & 
 #ifdef SOLVERmhd
        & ,A_region,B_region,C_region,B_ave &
 #endif
@@ -84,7 +84,7 @@ subroutine read_hydro_params(nml_ok)
   namelist/cooling_params/cooling,metal,isothermal,haardt_madau,J21 &
        & ,barotropic_eos,barotropic_eos_form,polytrope_rho,polytrope_index,T_eos,mu_gas &
        & ,a_spec,self_shielding,z_ave,z_reion,ind_rsink,T2max,neq_chem &
-       & ,cooling_ism
+       & ,cooling_ism , tuto_heating_model
 
   ! Star formation parameters
   namelist/sf_params/m_star,n_star,T2_star,g_star,del_star &
@@ -258,6 +258,15 @@ subroutine read_hydro_params(nml_ok)
     ! set T2 for computations
     T2_eos = T_eos/mu_gas
   endif
+  
+  !--------------------------------------------------
+  ! Check tutorial heating model
+  !--------------------------------------------------
+  if(tuto_heating_model<0.or.tuto_heating_model>3)then
+     if(myid==1)write(*,*)'Error: unknown tuto_heating_model. Choose 1,2,3 or 0.'
+     nml_ok=.false.
+  endif
+  if(myid==1)write(*,*)'TUTORIAL: tuto_heating_model is set to',tuto_heating_model
 
   !--------------------------------------------------
   ! Check whether illegally trying non-eq chemistry

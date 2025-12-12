@@ -120,6 +120,8 @@ subroutine backup_part(filename, filename_desc)
   call generic_dump("levelp", ivar, ll, unit_out, dump_info, unit_info)
 
   deallocate(ll)
+  
+  
 
   ! Write family
   allocate(ii1(1:npart))
@@ -203,6 +205,24 @@ subroutine backup_part(filename, filename_desc)
      call generic_dump("partp", ivar, ll, unit_out, dump_info, unit_info)
      deallocate(ll)
   end if
+
+  ! Write rho_max
+  
+  allocate(xdp(1:npart))
+  ! Write float properties in order, starting with the position
+
+     ! gather data in work array
+     ipart = 0
+     do i = 1, npartmax
+        if (levelp(i) > 0) then ! check if particle exists
+           ipart = ipart+1 ! count the number of particles
+           xdp(ipart) = max_rho(i)
+        end if
+     end do
+     ! write data
+     call generic_dump("max_rho", ivar, xdp, unit_out, dump_info, unit_info)
+
+
 
   !------------!
   close(unit_out)

@@ -72,6 +72,7 @@ subroutine init_part
   allocate(xp    (npartmax,ndim))
   allocate(vp    (npartmax,ndim))
   allocate(mp    (npartmax))
+  allocate(max_rho (npartmax))
   if (MC_tracer) then
      allocate(itmpp (npartmax))
      allocate(partp (npartmax))

@@ -348,6 +348,7 @@ subroutine read_run_params(namelist_unit,nml_ok)
       nml_ok=.false.
    endif
 
+
    ! Verify input
    if(myid>1)verbose=.false.
 

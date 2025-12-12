@@ -20,15 +20,55 @@ recursive subroutine amr_step(ilevel,icount)
 #ifndef WITHOUTMPI
   integer::mpi_err
 #endif
-  integer, intent(in)::ilevel,icount
+
+  integer::ng,np
+  integer,dimension(1:nvector)::ind_grid
+  integer,dimension(1:nvector)::ind_grid_part,ind_part
+  !-----------------------------------------------------------------------
+  ! This routine is called by subroutine feedback. Each stellar particle
+  ! dumps mass, momentum and energy in the nearest grid cell using array
+  ! unew.
+  !-----------------------------------------------------------------------
+  integer::j,idim,nx_loc,ivar,ilun, icount, icpu
+  real(kind=8)::RandNum
+  real(dp)::SN_BOOST,mstar,dx_min,vol_min
+  real(dp)::t0,ESN,mejecta,zloss,e,uvar
+  real(dp)::ERAD,RAD_BOOST,tauIR,msne_min,mstar_max,eta_sn2
+  real(dp)::delta_x,tau_factor,rad_factor
+  real(dp)::dx,dx_loc,scale,birth_time,current_time
+  real(dp)::scale_nH,scale_T2,scale_l,scale_d,scale_t,scale_v
+  ! Grid based arrays
+  real(dp),dimension(1:nvector,1:ndim),save::x0
+  integer ,dimension(1:nvector),save::ind_cell
+  integer ,dimension(1:nvector,1:threetondim),save::nbors_father_cells
+  ! Particle based arrays
+  logical,dimension(1:nvector),save::ok
+  real(dp),dimension(1:nvector),save::mloss,mzloss,ethermal,ekinetic,dteff
+  real(dp),dimension(1:nvector),save::vol_loc
+  real(dp),dimension(1:nvector,1:ndim),save::x
+  integer ,dimension(1:nvector,1:ndim),save::id,igd,icd
+  integer ,dimension(1:nvector),save::igrid_2,icell,indp,kg
+  real(dp),dimension(1:3)::skip_loc
+#if NENER>0
+  integer::irad
+#endif
+
+
+
+
+
+
   !-------------------------------------------------------------------!
   ! This routine is the adaptive-mesh/adaptive-time-step main driver. !
   ! Each routine is called using a specific order, don't change it,   !
   ! unless you check all consequences first.                          !
   !-------------------------------------------------------------------!
-  integer::i,idim,ivar
+  integer::i,ilevel
   logical::ok_defrag,output_now_all
   logical,save::first_step=.true.
+
+  ! variables for rho_max loop
+  integer :: igrid, ipart, jgrid, jpart, next_part,npart1
 
   if(numbtot(1,ilevel)==0)return
 
@@ -471,6 +511,124 @@ recursive subroutine amr_step(ilevel,icount)
      else
         call move_fine(ilevel) ! Only remaining particles
      end if
+
+
+!!!!!!!!!!!!!!!!!!!!!!!!!!
+!!!!!!!!!!!!!!!!!!!!!!!!!!            
+! find corresponding cell of particles
+
+
+
+
+  ! Lower left corner of 3x3x3 grid-cube
+  do idim=1,ndim
+     do i=1,ng
+        x0(i,idim)=xg(ind_grid(i),idim)-3.0D0*dx
+     end do
+  end do
+
+  ! Gather 27 neighboring father cells (should be present anytime !)
+  do i=1,ng
+     ind_cell(i)=father(ind_grid(i))
+  end do
+  call get3cubefather(ind_cell,nbors_father_cells,ng,ilevel)
+
+  ! Rescale position at level ilevel
+  do idim=1,ndim
+     do j=1,np
+        x(j,idim)=xp(ind_part(j),idim)/scale+skip_loc(idim)
+     end do
+  end do
+  do idim=1,ndim
+     do j=1,np
+        x(j,idim)=x(j,idim)-x0(ind_grid_part(j),idim)
+     end do
+  end do
+  do idim=1,ndim
+     do j=1,np
+        x(j,idim)=x(j,idim)/dx
+     end do
+  end do
+
+  ! NGP at level ilevel
+  do idim=1,ndim
+     do j=1,np
+        id(j,idim)=int(x(j,idim))
+     end do
+  end do
+
+   ! Compute parent grids
+  do idim=1,ndim
+     do j=1,np
+        igd(j,idim)=id(j,idim)/2
+     end do
+  end do
+  do j=1,np
+     kg(j)=1+igd(j,1)+3*igd(j,2)+9*igd(j,3)
+  end do
+  do j=1,np
+     igrid_2(j)=son(nbors_father_cells(ind_grid_part(j),kg(j)))
+  end do
+
+  ! Check if particles are entirely in level ilevel
+  ok(1:np)=.true.
+  do j=1,np
+     ok(j)=ok(j).and.igrid_2(j)>0
+  end do
+
+  ! Compute parent cell position
+  do idim=1,ndim
+     do j=1,np
+        if(ok(j))then
+           icd(j,idim)=id(j,idim)-2*igd(j,idim)
+        end if
+     end do
+  end do
+  do j=1,np
+     if(ok(j))then
+        icell(j)=1+icd(j,1)+2*icd(j,2)+4*icd(j,3)
+     end if
+  end do
+
+  ! Compute parent cell adresses
+  do j=1,np
+     if(ok(j))then
+        indp(j)=ncoarse+(icell(j)-1)*ngridmax+igrid_2(j)
+     else
+        indp(j) = nbors_father_cells(ind_grid_part(j),kg(j))
+        vol_loc(j)=vol_loc(j)*2**ndim ! ilevel-1 cell volume
+     end if
+  end do
+  
+  !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+  !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!     
+     
+    do icpu=1,ncpu
+     ! Loop over cpus
+     igrid=headl(icpu,ilevel)
+     ! Loop over grids
+     do jgrid=1,numbl(icpu,ilevel)
+        npart1=numbp(igrid)  ! Number of particles in the grid
+        if(npart1>0)then
+           ipart=headp(igrid)
+           ! Loop over particles
+           do jpart=1,npart1
+              if (is_star(typep(ipart))) then
+                ! Save next particle   <--- Very important !!!
+                next_part=nextp(ipart)
+
+                if (max_rho(jpart) .lt. uold(indp(jgrid),1)) then
+                  max_rho(jpart) = uold(indp(jgrid),1)
+                endif
+			  
+                ipart=next_part  ! Go to next particle
+              end if
+           end do
+        endif
+        igrid=next(igrid)   ! Go to next grid
+      end do
+    end do
+     
   end if
 
   !----------------------------------

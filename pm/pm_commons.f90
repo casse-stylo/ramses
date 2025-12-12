@@ -52,6 +52,7 @@ module pm_commons
 #endif
   real(dp),allocatable,dimension(:)    ::tp       ! Birth epoch
   real(dp),allocatable,dimension(:)    ::zp       ! Birth metallicity
+  real(dp),allocatable,dimension(:)    ::max_rho  ! Max density
   integer,  allocatable, dimension(:)  :: itmpp    ! Working array
   integer,  allocatable, dimension(:)  :: partp    ! Particle parent (for tracers only)
   integer ,allocatable,dimension(:)    ::nextp    ! Next particle in list
